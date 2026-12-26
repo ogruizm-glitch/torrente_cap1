@@ -56,7 +56,7 @@ function sync(){ document.querySelectorAll('.swatch').forEach(b=>{b.disabled=bus
 $('erase').onclick=()=>{eraser=!eraser;sync()};
 $('undo').onclick=()=>{if(busy)return;strokes.pop();angry=null;render();sync()};
 $('clear').onclick=()=>{if(busy)return;strokes=[];angry=null;render();sync();toast('Lienzo limpio');};
-$('again').onclick=()=>{seen=false;angry=null;sync();$('status').textContent='Puedes continuar pintando y volver a despertarlo.';};
+$('again').onclick=()=>{notifyScore('paint');seen=false;angry=null;sync();$('status').textContent='Puedes continuar pintando y volver a despertarlo.';};
 // Aproximación por fotogramas de la posición vertical y anchura de las zonas de la cara.
 // Los valores corresponden al propio vídeo suministrado, no a una detección facial en vivo.
 const baseline=[.012,.23,.43,.572,.785,.515,1];
@@ -84,11 +84,12 @@ function composite(base,overlay=paint){let c=document.createElement('canvas');c.
 function tick(){if(!busy)return;render(video.currentTime);if(!angry&&video.currentTime>=1.8&&video.currentTime<=2.4&&video.readyState>=2){try{angry=composite(video);}catch(e){console.warn(e);}}
 frameReq=requestAnimationFrame(tick);}
 function finish(error=false){if(!busy)return;busy=false;cancelAnimationFrame(frameReq);video.pause();video.classList.remove('active');render();if(!error){seen=true;$('status').textContent='¡Vaya despertar! Guarda la foto, sigue pintando o repite su reacción.';}sync();if(error){$('status').textContent='No se ha podido reproducir el vídeo. Pulsa de nuevo para intentarlo.';toast('No se pudo reproducir');}}
-$('wake').onclick=async()=>{if(busy)return;if(pointer!==null){pointer=null;active=null;}busy=true;angry=null;sync();$('status').textContent='¡Que se despierta!';try{video.currentTime=0;video.volume=1;video.muted=false;const playing=video.play();await playing; if(!busy)return;video.classList.add('active');tick();}catch(e){console.warn(e);finish(true);}};
+$('wake').onclick=async()=>{if(busy)return;if(seen)notifyScore('repeat');if(pointer!==null){pointer=null;active=null;}busy=true;angry=null;sync();$('status').textContent='¡Que se despierta!';try{video.currentTime=0;video.volume=1;video.muted=false;const playing=video.play();await playing; if(!busy)return;video.classList.add('active');tick();}catch(e){console.warn(e);finish(true);}};
 video.addEventListener('ended',()=>finish());video.addEventListener('error',()=>finish(true));
 $('save').onclick=()=>{if(busy||!strokes.length)return;try{const c=angry||composite(photo);const deliver=blob=>{if(!blob){toast('No se pudo guardar');return;}const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='Jose_decorado_'+new Date().toISOString().slice(0,10)+'.png';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),20000);toast('Foto preparada para guardar');};c.toBlob(deliver,'image/png');}catch(e){console.warn(e);toast('No se pudo guardar');}};
 $('full').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return;}if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else toast('Usa el modo horizontal del dispositivo');}catch(e){toast('Pantalla completa no disponible');}};
 photo.addEventListener('error',()=>{$('status').textContent='No se ha podido cargar la fotografía.';});
+function notifyScore(type){if(window.parent!==window)window.parent.postMessage('torrente-jose-'+type,location.origin)}
 const continueGame=$('continueGame');if(window.parent!==window){continueGame.hidden=false;continueGame.onclick=()=>{video.pause();window.parent.postMessage('torrente-jose-continue',location.origin);};}
 sync();
 </script>
