@@ -73,6 +73,81 @@ if(!session||typeof session.token!=='string'||!Number.isFinite(session.expires)|
 async function request(path,post=false){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(base+path,{method:post?'POST':'GET',headers:{apikey:key,Authorization:'Bearer '+session.token,...(post?{'Content-Type':'application/json'}:{})},...(post?{body:'{}'}:{}),signal:controller.signal,cache:'no-store'});if(r.status===401||r.status===403){const e=new Error('Acceso denegado');e.denied=true;throw e}if(!r.ok)throw Error('Servicio no disponible');return await r.json()}finally{clearTimeout(timer)}}
 try{const u=await request('/auth/v1/user');const p=await request('/rest/v1/rpc/to_mi_perfil',true);const estado=await request('/rest/v1/rpc/to_estrenos_estado',true);
  if(estado?.admin!==true&&!(Array.isArray(estado?.abiertos)&&estado.abiertos.includes(1))){deny();return}
+const cap=1;
+const exitGame=reason=>{
+ sessionStorage.removeItem(sessionKey);
+ sessionStorage.setItem('ta_fin',reason);
+ deny()
+};
+let fallos=0,checking=false;
+async function comprobar(){
+ if(checking)return;
+ checking=true;
+ try{
+  if(Date.now()>=session.expires)return exitGame('Sesión caducada');
+  const res=await request('/rest/v1/rpc/ta_acceso',true);
+  if(res!=='ok')return exitGame(res);
+  fallos=0
+ }catch(e){if(e.denied||++fallos>=3)exitGame('No se pudo validar la sesión.')}
+ finally{checking=false}
+}
+const acceso=await request('/rest/v1/rpc/ta_acceso',true);
+if(acceso!=='ok'){exitGame(acceso);return}
+setInterval(comprobar,10000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)comprobar()});
+if(!estado.admin){
+ const visible=e=>!!e&&!e.hidden&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+ const find=q=>document.querySelector(q);
+ let ultima=Date.now(),antes=ultima,actividad='',ms=0,entrada=0;
+ const tocar=()=>ultima=Date.now();
+ const vistos=new WeakSet();
+ function escuchar(d){
+  if(!d||vistos.has(d))return;
+  vistos.add(d);
+  for(const ev of ['pointerdown','keydown','touchstart','wheel'])d.addEventListener(ev,tocar,{capture:true,passive:true})
+ }
+ escuchar(document);
+ function detectar(){
+  if(cap===1)return visible(find('#joseInteractive'))?'jose':visible(find('#pcPlay'))?'casino1':'';
+  if(cap===2){
+   if(visible(find('#integratedAmazon')))return 'amazon';
+   const f=find('#integratedCasino iframe');
+   if(!visible(f))return '';
+   const src=f.contentDocument?.querySelector('#bg')?.src||'';
+   if(!src||src.includes('PC_ESCRITORIO'))return '';
+   return /\/OF\d/i.test(src)?'of':'casino2'
+  }
+  const f=find('#mini');
+  if(!visible(f))return '';
+  const src=f.src.split('#')[0].split('?')[0];
+  if(src.endsWith('/ZARA/index.html'))return f.contentDocument?.querySelector('#page .panel.left')?'zara':'';
+  if(src.endsWith('/FELICITACION/index.html'))return 'selene';
+  return ['cocina','pipi','popo'].find(x=>src.endsWith('/'+x+'.html'))||''
+ }
+ function enviar(){
+  const s=Math.floor(ms/1000);
+  if(!actividad||(!s&&!entrada))return;
+  fetch(base+'/rest/v1/rpc/ta_sumar',{method:'POST',keepalive:true,headers:{apikey:key,Authorization:'Bearer '+session.token,'Content-Type':'application/json'},body:JSON.stringify({k:actividad,s,n:entrada})}).catch(()=>{});
+  ms-=1000*s;entrada=0
+ }
+ function medir(){
+  const now=Date.now(),dt=now-antes;antes=now;
+  if(document.hidden||!document.hasFocus()){enviar();return}
+  let video=false;
+  for(const f of document.querySelectorAll('iframe')){
+   if(!visible(f))continue;
+   const d=f.contentDocument;escuchar(d);
+   if(d&&[...d.querySelectorAll('video')].some(v=>visible(v)&&!v.paused&&!v.loop&&!v.ended))video=true
+  }
+  const actual=detectar();
+  if(actual!==actividad){enviar();actividad=actual;ms=0;entrada=1;return}
+  if(actual&&dt>0&&dt<2500&&(now-ultima<90000||video))ms+=dt;
+  if(ms>=20000)enviar()
+ }
+ setInterval(medir,500);
+ window.addEventListener('pagehide',enviar);
+ document.addEventListener('visibilitychange',()=>{antes=Date.now();if(document.hidden)enviar()})
+}
  if(!u?.id||p?.publico_v2!==true||typeof p.alias!=='string'||p.alias.length<3){deny();return}if(JSON.parse(sessionStorage.getItem(sessionKey)||'null')?.token!==session.token){deny();return}
 for(const old of document.querySelectorAll('script[type="application/x-torrente-locked"]')){const s=document.createElement('script');if(old.src){s.async=false;s.src=old.src;await new Promise((resolve,reject)=>{s.onload=resolve;s.onerror=reject;old.replaceWith(s)})}else{s.textContent=old.textContent;old.replaceWith(s)}}
 document.getElementById('to-access').hidden=true;document.documentElement.classList.remove('to-locked');
