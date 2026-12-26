@@ -71,7 +71,9 @@ const deny=()=>{location.replace(portal)};
 let session;try{session=JSON.parse(sessionStorage.getItem(sessionKey)||'null')}catch{deny();return}
 if(!session||typeof session.token!=='string'||!Number.isFinite(session.expires)||session.expires<=Date.now()){deny();return}
 async function request(path,post=false){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(base+path,{method:post?'POST':'GET',headers:{apikey:key,Authorization:'Bearer '+session.token,...(post?{'Content-Type':'application/json'}:{})},...(post?{body:'{}'}:{}),signal:controller.signal,cache:'no-store'});if(r.status===401||r.status===403){const e=new Error('Acceso denegado');e.denied=true;throw e}if(!r.ok)throw Error('Servicio no disponible');return await r.json()}finally{clearTimeout(timer)}}
-try{const u=await request('/auth/v1/user');const p=await request('/rest/v1/rpc/to_mi_perfil',true);if(!u?.id||p?.publico_v2!==true||typeof p.alias!=='string'||p.alias.length<3){deny();return}if(JSON.parse(sessionStorage.getItem(sessionKey)||'null')?.token!==session.token){deny();return}
+try{const u=await request('/auth/v1/user');const p=await request('/rest/v1/rpc/to_mi_perfil',true);const estado=await request('/rest/v1/rpc/to_estrenos_estado',true);
+ if(estado?.admin!==true&&!(Array.isArray(estado?.abiertos)&&estado.abiertos.includes(1))){deny();return}
+ if(!u?.id||p?.publico_v2!==true||typeof p.alias!=='string'||p.alias.length<3){deny();return}if(JSON.parse(sessionStorage.getItem(sessionKey)||'null')?.token!==session.token){deny();return}
 for(const old of document.querySelectorAll('script[type="application/x-torrente-locked"]')){const s=document.createElement('script');if(old.src){s.async=false;s.src=old.src;await new Promise((resolve,reject)=>{s.onload=resolve;s.onerror=reject;old.replaceWith(s)})}else{s.textContent=old.textContent;old.replaceWith(s)}}
 document.getElementById('to-access').hidden=true;document.documentElement.classList.remove('to-locked');
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
