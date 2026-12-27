@@ -84,7 +84,38 @@ function composite(base,overlay=paint){let c=document.createElement('canvas');c.
 function tick(){if(!busy)return;render(video.currentTime);if(!angry&&video.currentTime>=1.8&&video.currentTime<=2.4&&video.readyState>=2){try{angry=composite(video);}catch(e){console.warn(e);}}
 frameReq=requestAnimationFrame(tick);}
 function finish(error=false){if(!busy)return;busy=false;cancelAnimationFrame(frameReq);video.pause();video.classList.remove('active');render();if(!error){seen=true;$('status').textContent='¡Vaya despertar! Guarda la foto, sigue pintando o repite su reacción.';}sync();if(error){$('status').textContent='No se ha podido reproducir el vídeo. Pulsa de nuevo para intentarlo.';toast('No se pudo reproducir');}}
-$('wake').onclick=async()=>{if(busy)return;if(seen)notifyScore('repeat');if(pointer!==null){pointer=null;active=null;}busy=true;angry=null;sync();$('status').textContent='¡Que se despierta!';try{video.currentTime=0;video.volume=1;video.muted=false;const playing=video.play();await playing; if(!busy)return;video.classList.add('active');tick();}catch(e){console.warn(e);finish(true);}};
+const permiso=document.createElement('dialog');
+permiso.style.cssText='max-width:min(86vw,570px);max-height:88dvh;overflow:auto;background:#25180e;color:#ffe1a0;border:2px solid #daaa56;border-radius:16px;text-align:center;padding:18px;font:16px/1.35 Arial';
+permiso.innerHTML='<strong style="font: bold 22px Georgia">¡MENUDO ARTISTA!</strong><p>¿Quieres enviar semejante obra de arte a la dirección de la agencia?</p><p style="color:white">Si aceptas, este dibujo y los siguientes se guardarán con tu alias en la galería privada de la agencia. Puedes cambiarlo en Opciones. Tu elección no afecta a los puntos.</p><button>¡Sí, soy un artista!</button> <button>No, esto queda entre José y yo</button>';
+document.body.append(permiso);
+for(const b of permiso.querySelectorAll('button'))b.style.cssText='display:inline-block;width:auto;height:auto;position:static;background:#ffdb91;color:#271404;border-radius:8px;font:bold 15px Arial;padding:12px;margin:4px';
+let pendienteJose=false;
+async function compartir(op){
+ try{
+ const foto=op!==false&&strokes.length?composite(photo).toDataURL('image/jpeg',.84).split(',')[1]:null;
+ if(op!==undefined)await parent.joseRPC('elegir',op?'si':'no');
+ if(foto){
+ const jpg=foto;
+ const ok=await parent.joseRPC('obra',jpg);
+ toast(ok?'Obra enviada a la agencia.':'Obra no enviada.')
+ }else if(op!==undefined)toast('Preferencia guardada.')
+ }catch{toast('No se pudo completar el envío o guardar la elección.')}
+}
+function arrancarJose(){pendienteJose=false;reaccionJose()}
+permiso.oncancel=e=>{e.preventDefault();permiso.close();arrancarJose()};
+[...permiso.querySelectorAll('button')].forEach((b,i)=>b.onclick=()=>{permiso.close();compartir(i===0);arrancarJose()});
+$('wake').onclick=async()=>{
+ if(busy||pendienteJose)return;
+ if(seen||parent===window||!parent.joseRPC)return reaccionJose();
+ pendienteJose=true;
+ try{
+ const estado=await parent.joseRPC('estado');
+ if(estado.acepta===null){permiso.showModal();return}
+ if(estado.acepta===true)compartir()
+ }catch{toast('Galería no disponible. No se enviará el dibujo.')}
+ arrancarJose()
+};
+const reaccionJose=async()=>{if(busy)return;if(seen)notifyScore('repeat');if(pointer!==null){pointer=null;active=null;}busy=true;angry=null;sync();$('status').textContent='¡Que se despierta!';try{video.currentTime=0;video.volume=1;video.muted=false;const playing=video.play();await playing; if(!busy)return;video.classList.add('active');tick();}catch(e){console.warn(e);finish(true);}};
 video.addEventListener('ended',()=>finish());video.addEventListener('error',()=>finish(true));
 $('save').onclick=()=>{if(busy||!strokes.length)return;try{const c=angry||composite(photo);const deliver=blob=>{if(!blob){toast('No se pudo guardar');return;}const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='Jose_decorado_'+new Date().toISOString().slice(0,10)+'.png';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),20000);toast('Foto preparada para guardar');};c.toBlob(deliver,'image/png');}catch(e){console.warn(e);toast('No se pudo guardar');}};
 $('full').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return;}if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else toast('Usa el modo horizontal del dispositivo');}catch(e){toast('Pantalla completa no disponible');}};
